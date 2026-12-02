@@ -109,7 +109,7 @@ def main():
     s = body.group(0) if body else s
     s = re.sub(r"(?s)<(script|style|nav|footer|aside|figure|noscript)[^>]*>.*?</\1>", "", s)
     paras = re.findall(r"(?s)<(p|h1|h2|h3|li)\b[^>]*>(.*?)</\1>", s)
-    out = []
+    out, prose = [], 0
     for tag, p in paras:
         t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", p))).strip()
         # List items are kept at any length: breach notices list exposed data as short
@@ -118,10 +118,13 @@ def main():
             out.append("- " + t)
         elif len(t) > 40:
             out.append(t)
+            prose += len(t)
     text = "\n".join(out)
-    if not text:  # some templates (e.g. The Hacker News) defeat the paragraph pass
+    if not prose:  # no paragraph text (e.g. The Hacker News templates): list items alone are
+        # usually sidebars and share menus, so fall back to the whole window's text
         text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
-    if len(text) < 200:
+        prose = len(text)
+    if prose < 200:
         print("WARNING: under 200 chars of text - likely a paywall, bot-block or "
               "interstitial page; open it by hand before relying on it", file=sys.stderr)
     print(text[:limit])
