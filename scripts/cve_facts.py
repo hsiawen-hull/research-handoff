@@ -23,6 +23,13 @@ import subprocess
 import sys
 import tempfile
 
+# Print UTF-8 everywhere: on Windows the console default (cp1252) crashes on emoji in headlines.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={}"
 KEV = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "

@@ -25,6 +25,13 @@ import json
 import re
 import sys
 
+# Print UTF-8 everywhere: on Windows the console default (cp1252) crashes on emoji in headlines.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 LD_KEYS = ("datePublished", "dateModified", "dateCreated", "uploadDate")
 META_NAMES = {
     "article:published_time", "article:modified_time", "og:published_time",
@@ -101,11 +108,15 @@ def main():
             or re.search(r"(?s)<article.*</article>", s) or re.search(r"(?s)<body.*</body>", s))
     s = body.group(0) if body else s
     s = re.sub(r"(?s)<(script|style|nav|footer|aside|figure|noscript)[^>]*>.*?</\1>", "", s)
-    paras = re.findall(r"(?s)<(?:p|h1|h2|h3|li)[^>]*>(.*?)</(?:p|h1|h2|h3|li)>", s)
+    paras = re.findall(r"(?s)<(p|h1|h2|h3|li)\b[^>]*>(.*?)</\1>", s)
     out = []
-    for p in paras:
+    for tag, p in paras:
         t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", p))).strip()
-        if len(t) > 40:
+        # List items are kept at any length: breach notices list exposed data as short
+        # items ("name", "email") that a length filter would silently drop.
+        if tag == "li" and len(t) > 1:
+            out.append("- " + t)
+        elif len(t) > 40:
             out.append(t)
     text = "\n".join(out)
     if not text:  # some templates (e.g. The Hacker News) defeat the paragraph pass

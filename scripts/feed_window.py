@@ -35,6 +35,13 @@ import sys
 from datetime import date
 from email.utils import parsedate_to_datetime
 
+# Print UTF-8 everywhere: on Windows the console default (cp1252) crashes on emoji in headlines.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 try:
     from zoneinfo import ZoneInfo
     PT = ZoneInfo("America/Los_Angeles")
