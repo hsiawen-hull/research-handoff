@@ -13,8 +13,9 @@ Per feed, stderr shows bytes, items parsed and items in the window, so a soft bl
 or a format change shows up as "0 items" instead of silently looking like a quiet week.
 Matching items print to stdout as "date | feed | title | link".
 Exit status:
-  0 = every feed parsed AND every feed reaches back to the window start (window fully covered)
-  1 = at least one feed gave no items (fetch failed, soft block, or format change)
+  0 = every feed has dated items AND each feed's oldest dated item is on or before the window
+      start (an oldest-item check: it cannot see gaps inside a feed)
+  1 = at least one feed gave no dated items (fetch failed, soft block, or format change)
   2 = usage error, or OUTDIR exists and is not empty
   3 = every feed parsed, but at least one does not reach back to the window start (partial coverage)
 A final "COVERAGE:" line on stderr repeats the verdict in words.
@@ -111,12 +112,12 @@ def main():
                 hits += 1
                 rows.append((d, name, clean(t.group(1)), clean(l.group(1)) if l else ""))
         note = f", oldest item {oldest[name]}" if name in oldest else ""
-        if name in oldest and oldest[name] > lo:
+        if name in oldest and oldest[name] > lo and rc == 0:
             note += " (AFTER window start - this outlet's start of window is NOT covered)"
             partial.append(name)
         print(f"# {name}: curl rc={rc}, {size} bytes, {len(items)} items, {hits} in window{note}",
               file=sys.stderr)
-        if rc != 0 or not items:
+        if rc != 0 or name not in oldest:  # no items, or items with no parseable date
             failed.append(name)
     shown = [r for r in sorted(rows)
              if not keywords or any(k in (r[2] + " " + r[3]).lower() for k in keywords)]
@@ -126,14 +127,15 @@ def main():
         print(f"# showing {len(shown)} of {len(rows)} in-window items matching {sys.argv[4:]}",
               file=sys.stderr)
     if failed:
-        print(f"# COVERAGE: INCOMPLETE - no items from {', '.join(failed)} (fetch failed, soft block, "
-              "or format change); cover those outlets another way", file=sys.stderr)
+        late = f"; also not reaching back to {lo}: {', '.join(partial)}" if partial else ""
+        print(f"# COVERAGE: INCOMPLETE - no dated items from {', '.join(failed)} (fetch failed, soft "
+              f"block, or format change){late}; cover those outlets another way", file=sys.stderr)
         return 1
     if partial:
         print(f"# COVERAGE: PARTIAL - {', '.join(partial)} do not reach back to {lo}; browse those "
               "outlets' archive pages or search for the missing days", file=sys.stderr)
         return 3
-    print(f"# COVERAGE: COMPLETE - every feed reaches back to {lo}", file=sys.stderr)
+    print(f"# COVERAGE: COMPLETE - every feed's oldest item is on or before {lo}", file=sys.stderr)
     return 0
 
 

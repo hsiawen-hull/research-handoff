@@ -11,7 +11,8 @@ mentioned, dead links, stale "so far" wording after the month ended, a search-en
 put last year's attack in this year. Each rule in the skill comes from one of those mistakes.
 
 It works for an analyst by hand, as a Claude Code skill, or for any other agent given `SKILL.md` as
-instructions. It needs a shell (bash, curl, Python 3.9+), a browser and a search engine. Everything
+instructions. It needs a shell (bash, curl, Python 3.9+), a browser (for PDFs, tables and the
+final visual check; a headless Chromium screenshot also works) and a web search engine. Every file
 it refers to ships in this folder, with defaults: a source policy, page templates, a manual
 public-safety checklist and four helper scripts. A short one-time configuration step (`SKILL.md`
 step 0) points it at your own output folder, share and knowledge sources; with no configuration it
@@ -27,8 +28,8 @@ writes to `./handoffs` and skips the optional channels.
 | `sources.md` | Default source policy: Tier 1 (authoritative), Tier 2 (cyber press feeds), Tier 3 (general media), and the rules for using them. |
 | `templates/technical.html`, `templates/general.html` | Self-contained page skeletons (inline CSS, no external requests) for the two layouts. |
 | `checklists/public-safety-review.md` | Manual sensitivity review, required before anything is shared (alongside any automated scanner you have). |
-| `scripts/feed_window.py` | Lists items from security news RSS feeds (and CISA advisories) inside a date window. Exit status and a final `COVERAGE:` line say whether every feed actually reaches back to the start of your window. |
-| `scripts/article_text.py` | Pulls the readable text and the publish dates it can find (best-effort) out of a saved article, and warns when the page is a paywall or bot-block page instead of the story. |
+| `scripts/feed_window.py` | Lists items from security news RSS feeds (and CISA advisories) inside a date window. Exit status and a final `COVERAGE:` line say whether each feed's oldest item reaches back to the start of your window. |
+| `scripts/article_text.py` | Pulls the readable text and the publish dates it can find (best-effort) out of a saved article, and warns when there is little or no extractable text (a paywall, bot-block or error page). It reads paragraphs and list items, not tables or PDFs. |
 | `scripts/cve_facts.py` | Prints the Tier 1 facts for one CVE: the NVD record (dates, every CVSS score and who scored it, CWEs, references) and its CISA KEV status with the catalog version checked. |
 | `scripts/check_links.sh` | Checks every external `href`/`src` URL (dead 404/410 vs bot-blocking 403/429) and every local image, file and `#anchor` reference on a page. It does not parse `srcset` or CSS `url(...)`; the templates use neither. |
 
@@ -66,7 +67,7 @@ Ask for something like "research X and put together a handoff page" and it loads
 python3 -I scripts/feed_window.py "$(mktemp -d)" 2026-11-28 2026-11-30
 
 # Read an article you've saved (fetch into a fresh temp dir, never into your repo)
-d=$(mktemp -d); curl -s -L -A "<full browser user-agent>" -o "$d/1.html" -- "<url>"
+d=$(mktemp -d); curl -sS -L --max-time 30 -A "<full browser user-agent>" -w '%{http_code} %{content_type}\n' -o "$d/1.html" -- "<url>"
 python3 -I scripts/article_text.py "$d/1.html"
 
 # NVD record and KEV status for one CVE
@@ -100,9 +101,9 @@ Keep the **hard rules** whatever you change:
 
 ## Tested
 
-The procedure was run end to end, twice, by a second agent (OpenAI Codex) on a fresh copy with none
-of the original workspace available, each time producing a technical handoff on a live
-vulnerability. Its test reports drove this version:
+The procedure was run end to end four times by a second agent (OpenAI Codex) on a fresh copy with
+none of the original workspace available: three technical handoffs on a live vulnerability and one
+general-audience page on a data breach. Its test reports drove this version:
 - shipped defaults for every workspace-specific dependency (source policy, templates, manual
   sensitivity checklist, output-folder mode);
 - a restricted-material rule that no longer catches openly published sources such as the CISA KEV
@@ -111,8 +112,13 @@ vulnerability. Its test reports drove this version:
 - exit statuses a script or CI job can trust: partial feed coverage (`feed_window.py` exit 3), dead
   links and missing local references (`check_links.sh` exit 1) and links needing a re-run (exit 3);
 - structural JSON-LD date parsing in `article_text.py`;
-- review commands that work from any directory, copy checks after publishing, and a stated fallback
-  when no browser is available.
+- review commands that work from any directory (`SKILL_DIR`), copy checks after publishing, and a
+  stated fallback when no browser is available;
+- incident sources (the organisation's own notice, regulator breach registers and filings) as
+  primary, read as tables and PDFs in a browser, plus a dating rule for incidents disclosed after
+  they happened;
+- a public-safety checklist that matches the restricted-material rule, so openly published
+  government records are not blocked.
 
 ## Security notes
 

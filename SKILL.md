@@ -67,6 +67,10 @@ the first page. Every one has a default, so a fresh copy of this folder works as
 Create the writable locations once (skip `SHARE` if you have none), and confirm neither is under
 `READONLY`: `mkdir -p "$OUTPUT_ROOT/_images"` and `mkdir -p "$SHARE"`.
 
+Set `SKILL_DIR` to the absolute path of this folder (`SKILL_DIR=/path/to/research-handoff`) so the
+commands below work from any directory. `mktemp` creates directories under `$TMPDIR` (default
+`/tmp`); if you must keep everything inside one workspace, set `TMPDIR` to a folder there.
+
 The `-I` flag and a fresh temp directory (`mktemp -d`) are not settings; always use them.
 
 ## 1. Pin down the brief (before any research)
@@ -86,6 +90,11 @@ together:
 | **Lifecycle** | one-off · living page updated until a close-out | one-off |
 | **Slug** | short lowercase-hyphen name | from the title (`wp-rocket-exploitation`) |
 
+**For an incident disclosed after it happened**, say on the page what the window follows:
+occurrence, disclosure, or follow-up (a breach that happened on 1-9 November and was disclosed on 25
+November is in a 20 November-2 December disclosure window). Date the summary card by the milestone
+inside the window, and keep the earlier dates (occurred, discovered, notified, filed) as a timeline.
+
 The reader decides the voice and the template. General pages: plain language, no jargon without the
 glossary, a "What it means for you" box on every feature. Technical pages: TL;DR, findings, evidence,
 actions with owners, open questions. Either way the reader must be able to act on it.
@@ -101,10 +110,11 @@ knows nothing about those days, so cover them from the sources below.
 in git, `git log --since=FROM --until=TO | grep -i sweep` for gaps.)
 
 **Then the sources directly**, by the tiers in `SOURCES` (default `sources.md`):
-- `python3 -I scripts/feed_window.py "$(mktemp -d)" FROM TO` lists the Tier 2 press feeds and CISA
+- `python3 -I "$SKILL_DIR/scripts/feed_window.py" "$(mktemp -d)" FROM TO` lists the Tier 2 press feeds and CISA
   advisories in a window (Pacific dates). **Feeds only hold their newest items.** Read the exit
   status and the final `COVERAGE:` line:
-  - `0` COMPLETE: every feed reaches back to FROM.
+  - `0` COMPLETE: every feed's oldest dated item is on or before FROM. This is an oldest-item check,
+    not proof that a feed has no gaps inside the window.
   - `3` PARTIAL: the named outlets do not reach FROM. This is the usual result for windows older
     than a day or two. For each named outlet, browse its archive pages or search it for the missing
     days (e.g. `site:<outlet domain> "<CVE or product>"`, limited to the dates), and record one line
@@ -112,9 +122,15 @@ in git, `git log --since=FROM --until=TO | grep -i sweep` for gaps.)
     The gap is closed when every named outlet has that line, even if the answer is "nothing".
   - Add keywords after the dates to show only matching items (title or link, case-insensitive):
     `... FROM TO "wp rocket" CVE-2026-`. Coverage is still computed on all items.
-  - `1` INCOMPLETE: a feed returned nothing (fetch failed or soft block); cover it another way.
+  - `1` INCOMPLETE: a feed returned no dated items (fetch failed, soft block or format change).
+    The `COVERAGE:` line also names any feeds that do not reach FROM. Cover every outlet it names
+    another way, with the same one-line record per outlet as for `3`.
 - Tier 1 for CVE facts: KEV catalog, NVD, the vendor advisory, CISA advisories, your CERT. The KEV
   catalog and NVD are JSON, not articles: read them with the commands in step 3, not `article_text.py`.
+- Primary for an incident (a breach, an outage, a ransomware attack): the affected organisation's own
+  notice or statement, and regulator filings (state attorney-general breach registers, securities
+  filings such as an SEC 8-K, data-protection authority notices). Press articles usually cite these;
+  follow the citation to the filing itself. See `sources.md`.
 
 **Then a web search for what is still missing**: general-news incidents, Tier 3 corroboration.
 Search results, and especially AI-generated search summaries, are **leads, not facts**: they
@@ -133,12 +149,22 @@ page is renamed.
 - **Open the article.** Fetch it into a fresh empty directory, then extract:
   ```
   d=$(mktemp -d)
-  curl -s -L -A "<full browser UA, as in scripts/feed_window.py>" -o "$d/1.html" -- "<url>"
-  python3 -I scripts/article_text.py "$d/1.html"
+  curl -sS -L --max-time 30 -A "<full browser UA, as in scripts/feed_window.py>" \
+       -w '%{http_code} %{content_type}\n' -o "$d/1.html" -- "<url>"
+  python3 -I "$SKILL_DIR/scripts/article_text.py" "$d/1.html"
   ```
-  It prints readable text plus the dates it can find (best-effort). "none found" means look at the
-  byline yourself; a "WARNING: under 200 chars" means a paywall or bot-block page, so open it in a
-  browser. Reading in a browser is always a valid substitute for the script.
+  Check the printed status and type first: anything but `200` and `text/html` (a 404, a redirect to
+  a login page, a PDF) is not the article, whatever the extractor prints. The extractor prints
+  readable text plus the dates it can find (best-effort); "none found" means look at the byline
+  yourself. A "WARNING: little or no extractable text" means a paywall, bot-block, error page or a
+  layout the script cannot read: open it in a browser. Either way, **the text you rely on must
+  contain the passage you are citing**; if it does not, read the page in a browser, which is always
+  a valid substitute for the script.
+- **Read primary records in their own format.** Regulator registers are usually HTML tables, and
+  notices are often PDFs linked from a listing page. `article_text.py` reads paragraphs and list
+  items, not table cells, and cannot read PDFs. Open the table or PDF in a browser (or a PDF-to-text
+  tool if you have one), read the row against its column headers, and record which figure you used:
+  initial or amended filing, residents of one state or total, or scope not stated.
 - **Date the event, not the article.** "Posted Tuesday evening" in a Wednesday article is the day
   before. Check weekdays with
   `python3 -c 'import datetime,sys; print(datetime.date.fromisoformat(sys.argv[1]).strftime("%a"))' 2026-11-30`.
@@ -146,14 +172,17 @@ page is renamed.
 - **CVE facts only from Tier 1.** Press may surface it; it does not settle it. For the NVD record
   and KEV status in one step:
   ```
-  python3 -I scripts/cve_facts.py CVE-YYYY-NNNN
+  python3 -I "$SKILL_DIR/scripts/cve_facts.py" CVE-YYYY-NNNN
   ```
   It prints NVD's dates, status, description, every CVSS score with who scored it, CWEs and
   references, then whether the CVE is in the KEV catalog (with the catalog version you checked).
   "NOT listed" is true of that catalog version only; never present it as "not exploited". Read the
   vendor advisory yourself for affected and fixed versions; NVD's text can lag or be vague.
 - **Exploitation claims name their source** ("per Patchstack telemetry"), unless Tier 1 says so.
-- **Single-source items are labelled** "Single-source, unconfirmed." in the item text itself.
+- **Single-source items are labelled** "Single-source, unconfirmed." in the item text itself when
+  the claim appears at only one Tier 2/3 outlet (`sources.md` rule 3). A first-party statement (the
+  organisation's own notice, a vendor advisory) is attributed to its publisher ("Osaic says...")
+  instead of labelled.
 - **Claims vs. facts.** A gang's leak-site figure, an attacker's record count, an anonymous source:
   say whose claim it is, and keep it out of totals.
 - **Attribution precision.** Say only what the source says: if it names a vendor, do not upgrade it
@@ -180,11 +209,14 @@ use it instead, but keep the sections and the zero-external-requests rule. Image
    item** that the page mentions. A "Not included" list that names something the page never
    mentions, or omits an item it does mention, is a defect.
 4. A KEV count block when the topic is a period: added that period, split this-year / older.
-5. Feature sections for the 3-6 biggest or most relevant stories: what happened, a short dated
+5. Feature sections for the 3-6 biggest or most relevant stories (one feature for a page about a
+   single incident, with "In one minute" as one card and "By the numbers" kept only if it has a
+   real table): what happened, a short dated
    timeline if useful, stat tiles, "What it means for you", `Sources:` line.
 6. A short numbered "things to do now" list, a glossary of the terms actually used, how to report
    (the reader's help desk first, then the national reporting sites and your CERT), "About this page"
-   with the window.
+   with the window. If the requester gave no organisation contact, write "your organisation's help
+   desk or IT security team" rather than inventing one.
 
 **Technical layout** (`templates/technical.html`): TL;DR (what to do today) → findings with evidence
 → affected versions / exposure → actions with an owner (a role, e.g. "web team", when you do not know
@@ -212,7 +244,7 @@ Fix what fails, then re-run the check that failed.
   `grep -nE 'example\.com|YYYY|\b(EYEBROW|TITLE|SUMMARY|ACTION|FINDING|PRODUCT|VERSIONS?|ADVISORY|ROLE|READER|CATEGORY|FEATURE|HEADLINE|CONTACT|OUTLET|TERM|NUMBER|DATES?|WHAT|ONE|DAY|MONTH|YOUR|WHO|RULE|EXCLUDED|MENTIONS|PLAIN-LANGUAGE)\b' "$PAGE"`
 - **Lifecycle wording:** a closed page has no "so far", "will be updated", "weeks into":
   `grep -niE 'so far|will be updated|weeks into|to date' "$PAGE"`.
-- **Links:** `bash scripts/check_links.sh "$PAGE"` (from this folder). Go by the exit status and the
+- **Links:** `bash "$SKILL_DIR/scripts/check_links.sh" "$PAGE"`. Go by the exit status and the
   final `VERDICT:` line:
   - `1` FAIL: a **dead link (404/410)** or a `MISSING FILE` / `MISSING ANCHOR`. Replace the link; if
     it was the only source for a claim, drop the claim. Fix broken images and in-page links.
@@ -227,7 +259,9 @@ Fix what fails, then re-run the check that failed.
 - **Look at it.** Open the page in a browser and read the changed sections. Headless alternative
   (binary may be `chromium`, `chromium-browser` or `google-chrome`):
   `chromium --headless=new --no-sandbox --window-size=1000,2600 --screenshot="$OUTPUT_ROOT/<slug>-render.png" "file://$(realpath "$PAGE")"`;
-  to frame new sections, hide unchanged `.rh-sec` blocks in a throwaway copy, then view the PNG.
+  then view the PNG. If the last section is cut off, raise the height (`--window-size=1000,4000`)
+  and re-run until it shows. To frame new sections, hide unchanged `.rh-sec` blocks in a throwaway
+  copy.
   **If you can neither open a browser nor run a headless one**, say so in the hand-off note and list
   "visual check of the rendered page" as an action for a person, with an owner. The page may still
   be handed off to `OUTPUT_ROOT`, but not shared or hosted until someone has looked at it.
@@ -245,6 +279,7 @@ Do the channels that are configured, in this order; skip the rest and say which 
 3. **`SHARE`** (if configured, and the page is for distribution):
    ```
    cp "$OUTPUT_ROOT/<slug>.html" "$SHARE/" && cmp "$OUTPUT_ROOT/<slug>.html" "$SHARE/<slug>.html"
+   # only if the page references images:
    mkdir -p "$SHARE/_images" && cp -n "$OUTPUT_ROOT/_images/<new files>" "$SHARE/_images/"   # then cmp each
    ```
    Never anywhere under `$READONLY`.

@@ -10,8 +10,12 @@ answered and your name or agent ID and the date. A page is not public-safe until
 
 - [ ] Does any item come from a document marked TLP:AMBER, TLP:AMBER+STRICT, TLP:RED, For Official
       Use Only, CONFIDENTIAL, or any other handling marking above TLP:CLEAR?
-- [ ] Does any item come from a government, ISAC or partner product whose marking you did **not**
-      read in the document itself? (No marking found counts as restricted.)
+- [ ] Does any item come from a government, ISAC or partner product that reached you through a
+      **non-public channel** (email list, member portal, partner sharing, a forward) whose marking
+      you did **not** read in the document itself? (No marking found counts as restricted.)
+      Material its publisher posts openly on a public website (a public advisory, a state breach
+      register, a company's posted notice) is public unless the document itself is marked; the
+      first question covers that case.
 - [ ] Does any sentence restate content from such a document in other words?
 
 ## Your organisation and its members
@@ -33,7 +37,8 @@ answered and your name or agent ID and the date. A page is not public-safe until
 - [ ] Is any statement presented as fact that rests only on a search snippet, an AI summary, a leak
       site or an attacker's claim?
 - [ ] Is any CVE fact (ID, score, versions, patch, KEV status) not backed by a Tier 1 source?
-- [ ] Is any single-source item missing its "Single-source, unconfirmed." label?
+- [ ] Is any claim found at only one Tier 2/3 outlet missing its "Single-source, unconfirmed."
+      label? (First-party statements are attributed to their publisher instead.)
 
 ## Mechanics
 

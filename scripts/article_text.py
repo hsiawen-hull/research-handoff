@@ -125,8 +125,9 @@ def main():
         text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
         prose = len(text)
     if prose < 200:
-        print("WARNING: under 200 chars of text - likely a paywall, bot-block or "
-              "interstitial page; open it by hand before relying on it", file=sys.stderr)
+        print("WARNING: little or no extractable text (under 200 chars of paragraphs) - a paywall, "
+              "bot-block, error page, or a layout this script cannot read (tables, PDFs); "
+              "open it in a browser before relying on it", file=sys.stderr)
     print(text[:limit])
     return 0
 
