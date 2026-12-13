@@ -63,6 +63,7 @@ the first page. Every one has a default, so a fresh copy of this folder works as
 | `SCRUB_CMD` | an automated sensitivity scanner, if you have one | none: the manual checklist alone |
 | `COMMIT` | whether pages are committed to a repo, and which | no |
 | `HOSTED` | an optional page-hosting service | none: skip it |
+| `FONTS` | the page's typefaces: `system` (the templates' stack), `self-hosted` (font files in `OUTPUT_ROOT/_fonts/`, linked relatively from `@font-face`) or a font service named by its hosts (e.g. `fonts.googleapis.com fonts.gstatic.com`) | `system` |
 
 Create the writable locations once (skip `SHARE` if you have none), and confirm neither is under
 `READONLY`: `mkdir -p "$OUTPUT_ROOT/_images"` and `mkdir -p "$SHARE"`.
@@ -197,7 +198,11 @@ Copy the template for your reader to `OUTPUT_ROOT/<slug>.html`:
 `templates/technical.html` or `templates/general.html`. Both are self-contained (inline CSS,
 light-only, zero external requests, `rh-` class prefix). Replace every UPPERCASE placeholder and
 delete sections that do not apply; keep the order. If your organisation has its own page style,
-use it instead, but keep the sections and the zero-external-requests rule. Images: save as files in
+use it instead, but keep the sections and the zero-external-requests rule. The one exception is
+fonts: set `FONTS` (step 0). `self-hosted` keeps the page at zero requests (check the font's licence
+allows it); a font service is the only host a page may call, and every reader's visit then tells
+that service their IP address and which page they read, so prefer self-hosting for anything
+sensitive. Either way, keep a system fallback at the end of every `font-family`. Images: save as files in
 `OUTPUT_ROOT/_images/` and link relatively (`_images/<slug>-hero.jpg`).
 
 **General-audience layout** (`templates/general.html`):
@@ -260,8 +265,12 @@ Fix what fails, then re-run the check that failed.
   `python3 -I scripts/shoot_widths.py "$(mktemp -d)" "$PAGE"` renders the page in headless
   Chromium at 1440, 1024, 768 and 390 px, saves a full-page PNG of each, and FAILs (exit 1) on
   sideways scrolling (naming the elements that stick out), broken images, script or console errors,
-  and any http(s) request (the templates make none; requests are blocked, so it runs offline). Add
-  `--click SELECTOR` (repeatable) to screenshot a dialog or pop-up after clicking it open. Exit 2 is
+  a web font that failed to load (the text silently fell back), text below WCAG AA contrast (text
+  over a background image or gradient is counted as unchecked: look at it), and any http(s) request
+  (the templates make none; requests are blocked, so it runs offline). If `FONTS` names a font
+  service, pass each of its hosts with `--allow-host` (Google Fonts needs both
+  `fonts.googleapis.com` and `fonts.gstatic.com`). Add `--click SELECTOR` (repeatable) to
+  screenshot a dialog or pop-up after clicking it open. Exit 2 is
   a browser problem, not a verdict. A PASS is not the check: **open the PNGs** and read the changed
   sections at desktop and at 390 px. It needs Chromium (`chromium`, `chromium-browser` or
   `google-chrome`, or `CHROME_PATH`) and the `websocket-client` Python package. Without that

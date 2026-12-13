@@ -9,7 +9,7 @@
      _images/ beside the page and are linked relatively. Light-only on purpose (prints well). -->
 <style>
   :root { --ink:#1d2433; --muted:#5b6475; --line:#d9dee7; --bg:#ffffff; --panel:#f5f7fa;
-          --accent:#1f5f99; --warn-bg:#fff6e0; --warn-line:#d79a00; --crit:#b42318; }
+          --accent:#1f5f99; --warn-bg:#fff6e0; --warn-line:#d79a00; --warn-ink:#8a5a00; --crit:#b42318; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink);
          font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; }
@@ -32,7 +32,7 @@
   pre { background:var(--panel); padding:10px 12px; overflow-x:auto; font-size:14px; }
   a { color:var(--accent); }
   .rh-src { font-size:14px; color:var(--muted); }
-  .rh-label { font-size:13px; font-weight:700; color:var(--warn-line); }
+  .rh-label { font-size:13px; font-weight:700; color:var(--warn-ink); }
   @media (max-width:600px) { h1 { font-size:24px; } table { font-size:14px; } }
 </style>
 </head>

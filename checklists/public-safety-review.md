@@ -42,7 +42,8 @@ answered and your name or agent ID and the date. A page is not public-safe until
 
 ## Mechanics
 
-- [ ] Does the page load anything from the network (external images, fonts, scripts, stylesheets)?
+- [ ] Does the page load anything from the network (external images, fonts, scripts, stylesheets),
+      other than the font service your `FONTS` setting names? (`shoot_widths.py` lists every request.)
 - [ ] Do the hidden parts of the file (HTML comments, `alt`/`title` text, metadata) contain any of
       the above?
 

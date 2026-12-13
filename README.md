@@ -32,7 +32,7 @@ writes to `./handoffs` and skips the optional channels.
 | `scripts/article_text.py` | Pulls the readable text and the publish dates it can find (best-effort) out of a saved article, and warns when there is little or no extractable text (a paywall, bot-block or error page). It reads paragraphs and list items, not tables or PDFs. |
 | `scripts/cve_facts.py` | Prints the Tier 1 facts for one CVE: the NVD record (dates, every CVSS score and who scored it, CWEs, references) and its CISA KEV status with the catalog version checked. |
 | `scripts/check_links.sh` | Checks every external `href`/`src` URL (dead 404/410 vs bot-blocking 403/429) and every local image, file and `#anchor` reference on a page. It does not parse `srcset` or CSS `url(...)`; the templates use neither. |
-| `scripts/shoot_widths.py` | Renders a page in headless Chromium at 1440, 1024, 768 and 390 px, saves a screenshot of each (and of any dialog you `--click` open), and fails on sideways scrolling, broken images, script errors and external requests. You still look at the screenshots. |
+| `scripts/shoot_widths.py` | Renders a page in headless Chromium at 1440, 1024, 768 and 390 px, saves a screenshot of each (and of any dialog you `--click` open), and fails on sideways scrolling, broken images, script errors, web fonts that failed to load, low text contrast and external requests (`--allow-host` lets a font service through). You still look at the screenshots. |
 
 ## The workflow in one screen
 
@@ -92,7 +92,8 @@ knowledge sources, your own source list, an automated sensitivity scanner if you
 pages are committed, and an optional hosting service. Each has a default, so nothing is required to
 start. Also worth swapping in:
 
-- your own page style, keeping the template's sections and the no-external-requests rule;
+- your own page style and typefaces, keeping the template's sections and the no-external-requests
+  rule (fonts are the one exception: self-host them, or name a font service in `FONTS`);
 - your national or state reporting contacts in the general template's "How to report" section;
 - your own Tier 2 outlets in `sources.md`, with `FEEDS` in `scripts/feed_window.py` kept in step.
 

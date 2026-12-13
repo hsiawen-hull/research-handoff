@@ -2,14 +2,21 @@
 """Render a local HTML page at several widths, screenshot each, and check the layout.
 
     python3 -I shoot_widths.py OUTDIR PAGE.html [--widths 1440,1024,768,390]
-                               [--click SELECTOR ...] [--height 900] [--motion]
+                               [--click SELECTOR ...] [--allow-host HOST ...]
+                               [--height 900] [--motion]
 
 For each width it saves a full-page screenshot (OUTDIR/<slug>-<width>.png) and checks:
   * horizontal overflow: the page scrolls sideways (lists the elements that stick out)
   * broken images: an <img> that finished loading with no pixels
   * script errors: uncaught exceptions and console errors
-  * external requests: anything fetched over http(s) (the series rule is zero external
-    requests). Such requests are blocked, so the check also runs offline.
+  * external requests: anything fetched over http(s) is blocked and is a FAIL, so the check
+    also runs offline. --allow-host HOST (repeatable; covers its subdomains) lets one host
+    through, e.g. a font service the page is allowed to use; each allowed request is listed.
+  * web fonts: an @font-face the page declared that failed to load, so the text silently
+    fell back to another font
+  * text contrast: visible text below WCAG AA against its background (4.5:1, or 3:1 for
+    large text). Text over a background image or gradient cannot be measured and is counted
+    as unchecked - look at those in the screenshots.
 
 --click SELECTOR (repeatable) reloads the page, clicks the first match, waits, and saves a
 viewport screenshot (OUTDIR/<slug>-<width>-clickN.png) - use it to look at a dialog or pop-up,
@@ -32,6 +39,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from urllib.parse import urlparse
 from pathlib import Path
 
 try:
@@ -42,7 +50,7 @@ except ImportError:
 MAX_SHOT_HEIGHT = 16000  # Chromium's capture limit is about 16384 px
 
 OVERFLOW_JS = r"""
-(() => {
+(async () => {
   const vw = document.documentElement.clientWidth;
   const sw = document.documentElement.scrollWidth;
   const clipped = el => {
@@ -69,8 +77,62 @@ OVERFLOW_JS = r"""
   }
   const imgs = [...document.images].filter(i => i.complete && i.naturalWidth === 0)
     .map(i => i.getAttribute('src'));
+
+  // Web fonts: wait for loading to settle, then report any face that failed.
+  await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 4000))]);
+  const fontFails = [...new Set([...document.fonts].filter(f => f.status === 'error')
+    .map(f => f.family.replace(/["']/g, '')))];
+
+  // Text contrast (WCAG 2 AA): own text nodes only, background resolved up the ancestor chain.
+  const parse = c => {
+    const m = /^rgba?\(([^)]+)\)$/.exec(c || '');
+    if (!m) return null;
+    const v = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number);
+    return v.length >= 3 && v.every(n => !isNaN(n)) ? [v[0], v[1], v[2], v.length > 3 ? v[3] : 1] : null;
+  };
+  const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
+  const lum = c => {
+    const ch = c.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const background = el => {
+    const layers = [];
+    for (let a = el; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      const bg = parse(cs.backgroundColor);
+      if (bg === null) return null;
+      if (bg[3] > 0) layers.push(bg);
+      if (bg[3] >= 1) break;
+      if (cs.backgroundImage !== 'none') return null;
+    }
+    let col = [255, 255, 255, 1];
+    for (let i = layers.length - 1; i >= 0; i--) col = over(layers[i], col);
+    return col;
+  };
+  const lowContrast = [];
+  let checked = 0, unchecked = 0;
+  for (const el of document.body.querySelectorAll('*')) {
+    const own = [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+    if (!own.length) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) continue;
+    if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+    const cs = getComputedStyle(el);
+    const bg = background(el), fg0 = parse(cs.color);
+    if (!bg || !fg0) { unchecked++; continue; }
+    checked++;
+    const fg = over(fg0, bg);
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+    const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5;
+    if (ratio < need) {
+      const text = own.map(n => n.textContent.trim()).join(' ').slice(0, 40);
+      lowContrast.push(`${name(el)} ${ratio.toFixed(2)}:1, needs ${need}:1 "${text}"`);
+    }
+  }
   return JSON.stringify({vw, sw, offenders: out.slice(0, 6).map(o => name(o.el) + ' right=' + o.right),
-                         broken: imgs});
+                         broken: imgs, fontFails, lowContrast, checked, unchecked});
 })()
 """
 
@@ -86,7 +148,8 @@ def find_chrome():
 
 
 class CDP:
-    def __init__(self, ws_url):
+    def __init__(self, ws_url, allow_hosts=()):
+        self.allow = [h.lower().lstrip(".") for h in allow_hosts]
         self.ws = websocket.create_connection(ws_url, timeout=60, suppress_origin=True)
         self.n = 0
         self.events = []
@@ -106,7 +169,14 @@ class CDP:
     def _event(self, msg):
         if msg.get("method") == "Fetch.requestPaused":
             p = msg["params"]
-            self.events.append(("external", p["request"]["url"]))
+            url = p["request"]["url"]
+            host = (urlparse(url).hostname or "").lower()
+            if any(host == h or host.endswith("." + h) for h in self.allow):
+                self.events.append(("allowed", url))
+                self.ws.send(json.dumps({"id": 0, "method": "Fetch.continueRequest",
+                                         "params": {"requestId": p["requestId"]}}))
+                return
+            self.events.append(("external", url))
             self.ws.send(json.dumps({"id": 0, "method": "Fetch.failRequest",
                                      "params": {"requestId": p["requestId"],
                                                 "errorReason": "BlockedByClient"}}))
@@ -173,10 +243,13 @@ def shoot(cdp, path, full):
     return truncated
 
 
-def problems_from_events(cdp):
+def problems_from_events(cdp, notes=None):
     out = []
     for m, p in cdp.events:
-        if m == "external":
+        if m == "allowed":
+            if notes is not None:
+                notes.add(p)
+        elif m == "external":
             out.append(f"external request blocked: {p}")
         elif m == "Runtime.exceptionThrown":
             d = p.get("exceptionDetails", {})
@@ -196,6 +269,8 @@ def main():
     ap.add_argument("--widths", default="1440,1024,768,390")
     ap.add_argument("--height", type=int, default=900)
     ap.add_argument("--click", action="append", default=[], metavar="SELECTOR")
+    ap.add_argument("--allow-host", action="append", default=[], metavar="HOST",
+                    help="let requests to this host (and its subdomains) through")
     ap.add_argument("--motion", action="store_true", help="do not emulate reduced motion")
     a = ap.parse_args()
 
@@ -232,27 +307,34 @@ def main():
         port = port_file.read_text().split()[0]
         targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list"))
         ws_url = next(t["webSocketDebuggerUrl"] for t in targets if t.get("type") == "page")
-        cdp = CDP(ws_url)
+        cdp = CDP(ws_url, a.allow_host)
         cdp.send("Page.enable")
         cdp.send("Runtime.enable")
         cdp.send("Fetch.enable", patterns=[{"urlPattern": "http*"}])
 
         print(f"page: {page}")
+        allowed = set()
         for w in widths:
             load(cdp, url, w, a.height, not a.motion)
             info = json.loads(cdp.eval(OVERFLOW_JS))
             shot = out / f"{slug}-{w}.png"
             truncated = shoot(cdp, shot, full=True)
-            probs = problems_from_events(cdp)
+            probs = problems_from_events(cdp, allowed)
             if info["sw"] > info["vw"] + 1:
                 probs.insert(0, f"horizontal overflow: page is {info['sw']}px wide in a "
                                 f"{info['vw']}px viewport; sticking out: "
                                 + ("; ".join(info["offenders"]) or "(not found)"))
             for src in info["broken"]:
                 probs.append(f"broken image: {src}")
+            for fam in info["fontFails"]:
+                probs.append(f"web font failed to load, text fell back: {fam}")
+            if info["lowContrast"]:
+                probs.append(f"low text contrast ({len(info['lowContrast'])}): "
+                             + "; ".join(info["lowContrast"][:6]))
             status = "FAIL" if probs else "ok"
             failures += bool(probs)
-            print(f"{w:>5}px  {status:4}  {shot}" + ("  (cut at 16000px)" if truncated else ""))
+            print(f"{w:>5}px  {status:4}  {shot}" + ("  (cut at 16000px)" if truncated else "")
+                  + f"  [contrast: {info['checked']} checked, {info['unchecked']} over images]")
             for p in probs:
                 print(f"          - {p}")
 
@@ -269,7 +351,10 @@ def main():
                     continue
                 info = json.loads(cdp.eval(OVERFLOW_JS))
                 shoot(cdp, shot, full=False)
-                probs = problems_from_events(cdp)
+                probs = problems_from_events(cdp, allowed)
+                if info["lowContrast"]:
+                    probs.append(f"low text contrast ({len(info['lowContrast'])}): "
+                                 + "; ".join(info["lowContrast"][:6]))
                 if info["sw"] > info["vw"] + 1:
                     probs.insert(0, f"horizontal overflow after click: {info['sw']}px in "
                                     f"{info['vw']}px; " + "; ".join(info["offenders"]))
@@ -288,6 +373,8 @@ def main():
             proc.kill()
         shutil.rmtree(profile, ignore_errors=True)
 
+    for u in sorted(allowed):
+        print(f"allowed external request: {u}")
     print("VERDICT: " + ("FAIL" if failures else "PASS")
           + " - now LOOK at the screenshots; the checks cannot judge how it reads.")
     return 1 if failures else 0
