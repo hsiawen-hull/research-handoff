@@ -32,6 +32,7 @@ writes to `./handoffs` and skips the optional channels.
 | `scripts/article_text.py` | Pulls the readable text and the publish dates it can find (best-effort) out of a saved article, and warns when there is little or no extractable text (a paywall, bot-block or error page). It reads paragraphs and list items, not tables or PDFs. |
 | `scripts/cve_facts.py` | Prints the Tier 1 facts for one CVE: the NVD record (dates, every CVSS score and who scored it, CWEs, references) and its CISA KEV status with the catalog version checked. |
 | `scripts/check_links.sh` | Checks every external `href`/`src` URL (dead 404/410 vs bot-blocking 403/429) and every local image, file and `#anchor` reference on a page. It does not parse `srcset` or CSS `url(...)`; the templates use neither. |
+| `scripts/shoot_widths.py` | Renders a page in headless Chromium at 1440, 1024, 768 and 390 px, saves a screenshot of each (and of any dialog you `--click` open), and fails on sideways scrolling, broken images, script errors and external requests. You still look at the screenshots. |
 
 ## The workflow in one screen
 
@@ -75,10 +76,14 @@ python3 -I scripts/cve_facts.py CVE-2021-44228
 
 # Check every link and local reference on a finished page (exit 1 = fix, 3 = re-run)
 bash scripts/check_links.sh handoffs/my-page.html
+
+# Screenshot it at four widths and check the layout (exit 1 = fix; then open the PNGs)
+python3 -I scripts/shoot_widths.py "$(mktemp -d)" handoffs/my-page.html
 ```
 
-Requirements: bash, curl, Python 3.9+ (standard library only), and optionally a headless Chromium
-for screenshots.
+Requirements: bash, curl, Python 3.9+ (standard library only), and optionally Chromium for
+screenshots. `shoot_widths.py` also needs the `websocket-client` package
+(`pip install websocket-client`, or `python3-websocket` on Debian).
 
 ## Adapting it to your environment
 

@@ -256,12 +256,18 @@ Fix what fails, then re-run the check that failed.
   2. Always work through `checklists/public-safety-review.md` on the final file and save the record
      as `$OUTPUT_ROOT/<slug>-safety-review.md`. A finding means rewrite the prose, never just delete
      the token.
-- **Look at it.** Open the page in a browser and read the changed sections. Headless alternative
-  (binary may be `chromium`, `chromium-browser` or `google-chrome`):
-  `chromium --headless=new --no-sandbox --window-size=1000,2600 --screenshot="$OUTPUT_ROOT/<slug>-render.png" "file://$(realpath "$PAGE")"`;
-  then view the PNG. If the last section is cut off, raise the height (`--window-size=1000,4000`)
-  and re-run until it shows. To frame new sections, hide unchanged `.rh-sec` blocks in a throwaway
-  copy.
+- **Look at it, at four widths.**
+  `python3 -I scripts/shoot_widths.py "$(mktemp -d)" "$PAGE"` renders the page in headless
+  Chromium at 1440, 1024, 768 and 390 px, saves a full-page PNG of each, and FAILs (exit 1) on
+  sideways scrolling (naming the elements that stick out), broken images, script or console errors,
+  and any http(s) request (the templates make none; requests are blocked, so it runs offline). Add
+  `--click SELECTOR` (repeatable) to screenshot a dialog or pop-up after clicking it open. Exit 2 is
+  a browser problem, not a verdict. A PASS is not the check: **open the PNGs** and read the changed
+  sections at desktop and at 390 px. It needs Chromium (`chromium`, `chromium-browser` or
+  `google-chrome`, or `CHROME_PATH`) and the `websocket-client` Python package. Without that
+  package, a plain screenshot still works:
+  `chromium --headless=new --no-sandbox --window-size=1000,2600 --screenshot="$OUTPUT_ROOT/<slug>-render.png" "file://$(realpath "$PAGE")"`
+  (raise the height until the last section shows; repeat with `--window-size=390,2600`).
   **If you can neither open a browser nor run a headless one**, say so in the hand-off note and list
   "visual check of the rendered page" as an action for a person, with an owner. The page may still
   be handed off to `OUTPUT_ROOT`, but not shared or hosted until someone has looked at it.
